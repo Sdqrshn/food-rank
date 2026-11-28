@@ -233,6 +233,19 @@ def allow_lookup():
 def maps_link(name, place_id):
     return f"https://www.google.com/maps/search/?api=1&query={quote(name)}&query_place_id={place_id}"
 
+def with_location(request, body):
+    try:
+        lat = round(float(request.query_params.get("lat", "")), 2)
+        lng = round(float(request.query_params.get("lng", "")), 2)
+    except ValueError:
+        return body
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        return body
+    body["locationBias"] = {
+        "circle": {"center": {"latitude": lat, "longitude": lng}, "radius": 50000.0}
+    }
+    return body
+
 @api_view(["GET"])
 def place_suggestions(request):
     q = request.query_params.get("q", "").strip()
@@ -275,12 +288,12 @@ def place_suggestions(request):
     try:
         res = requests.post(
             PLACES_URL,
-            json={
+            json=with_location(request, {
                 "input": q,
                 "languageCode": "en",
                 "includedRegionCodes": ["in"],
                 "includedPrimaryTypes": ["restaurant", "cafe", "bakery", "meal_takeaway", "fast_food_restaurant"],
-            },
+            }),
             headers={"X-Goog-Api-Key": key},
             timeout=5,
         )
