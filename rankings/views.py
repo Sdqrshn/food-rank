@@ -28,6 +28,21 @@ from google.oauth2 import id_token as google_id_token
 def hello(request):
     return Response({"message": "Food ranker API is alive"})
 
+def as_int(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str) and value.isdigit() and len(value) < 10:
+        value = int(value)
+    if isinstance(value, int) and 0 <= value < 2**31:
+        return value
+    return None
+
+def clean_id_list(value):
+    if not isinstance(value, list) or len(value) > 1000:
+        return None
+    ids = [as_int(item) for item in value]
+    return None if None in ids else ids
+
 class CategoryViewSet(viewsets.ModelViewSet):
     serializer_class = CategorySerializer
 
@@ -53,8 +68,8 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"])
     def reorder(self, request):
-        order = request.data.get("order", [])
-        if not isinstance(order, list):
+        order = clean_id_list(request.data.get("order"))
+        if order is None:
             return Response({"error": "order must be a list of category ids"}, status=400)
         for position, category_id in enumerate(order):
             self.get_queryset().filter(pk=category_id, is_uncategorized=False).update(position=position)
@@ -106,7 +121,7 @@ class DishViewSet(viewsets.ModelViewSet):
     def place(self, request, pk=None):
         dish = self.get_object()
         answers = request.data.get("answers", [])
-        if not isinstance(answers, list) or any(a not in ("win", "lose", "tie") for a in answers):
+        if not isinstance(answers, list) or len(answers) > 50 or any(a not in ("win", "lose", "tie") for a in answers):
             return Response({"error": "answers must be a list of win, lose or tie"}, status=400)
 
         others = list(Dish.objects.filter(category=dish.category).exclude(pk=dish.pk))
@@ -129,9 +144,8 @@ class DishViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def move(self, request, pk=None):
         dish = self.get_object()
-        try:
-            position = int(request.data.get("position"))
-        except (TypeError, ValueError):
+        position = as_int(request.data.get("position"))
+        if position is None:
             return Response({"error": "position must be a number"}, status=400)
         placing.move_dish(dish, position)
         dish.refresh_from_db()
@@ -139,9 +153,10 @@ class DishViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"])
     def order(self, request):
-        category = Category.objects.filter(pk=request.data.get("category"), owner=request.user).first()
-        ids = request.data.get("order", [])
-        if not category or not isinstance(ids, list):
+        ids = clean_id_list(request.data.get("order"))
+        category_id = as_int(request.data.get("category"))
+        category = Category.objects.filter(pk=category_id, owner=request.user).first() if category_id is not None else None
+        if ids is None or not category:
             return Response({"error": "category and order are required"}, status=400)
         if set(ids) != set(category.dishes.values_list("id", flat=True)):
             return Response({"error": "order must list every dish in the category"}, status=400)
@@ -330,9 +345,9 @@ class ToEatViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"])
     def order(self, request):
-        ids = request.data.get("order", [])
+        ids = clean_id_list(request.data.get("order"))
         items = list(self.get_queryset())
-        if not isinstance(ids, list) or set(ids) != {item.id for item in items}:
+        if ids is None or set(ids) != {item.id for item in items}:
             return Response({"error": "order must list every entry"}, status=400)
         for position, item_id in enumerate(ids):
             ToEatItem.objects.filter(pk=item_id, owner=request.user).update(position=position)
@@ -345,7 +360,7 @@ def google_login(request):
     credential = request.data.get("id_token", "")
     if not client_id:
         return Response({"error": "Google sign-in isn't set up on the server."}, status=500)
-    if not credential:
+    if not isinstance(credential, str) or not credential:
         return Response({"error": "Missing Google token."}, status=400)
     try:
         info = google_id_token.verify_oauth2_token(
@@ -364,7 +379,7 @@ def google_login(request):
 
     guest_user = None
     guest_key = request.data.get("guest_token")
-    if guest_key:
+    if isinstance(guest_key, str) and guest_key:
         guest_token = Token.objects.filter(key=guest_key).select_related("user").first()
         if guest_token and get_profile(guest_token.user).is_guest:
             guest_user = guest_token.user
@@ -448,7 +463,10 @@ def profile_photo(request):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def welcome_done(request):
-    name = (request.data.get("display_name") or "").strip()
+    name = request.data.get("display_name", "")
+    if not isinstance(name, str):
+        return Response({"display_name": ["Enter a valid name."]}, status=400)
+    name = name.strip()
     if name:
         if len(name) > 50:
             return Response({"display_name": ["Keep it under 50 characters."]}, status=400)

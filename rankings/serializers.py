@@ -26,6 +26,10 @@ class CategorySerializer(serializers.ModelSerializer):
             return request.build_absolute_uri(dish.photo.url) if request else dish.photo.url
         return None
 
+    def validate(self, attrs):
+        attrs.pop("is_uncategorized", None)
+        return attrs
+
     def validate_name(self, value):
         value = value.strip()
         if self.instance and self.instance.is_uncategorized:
