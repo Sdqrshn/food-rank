@@ -4,7 +4,7 @@ from django.db.models import Q
 from django.db.models import F, Sum
 from .models import Category, Dish, PlacesUsage, ToEatItem, get_uncategorized, Profile
 from .serializers import (
-    CategorySerializer, DishSerializer, ProfileSerializer, SearchResultSerializer, ToEatSerializer
+    CategorySerializer, DishSerializer, ProfileSerializer, SearchResultSerializer, ToEatSerializer, ToEatSearchSerializer
 )
 from rest_framework import viewsets
 from rest_framework.authtoken.models import Token
@@ -214,19 +214,23 @@ def health(request):
 
 @api_view(["GET"])
 def search(request):
-    q = request.query_params.get("q", "").strip()
+    q = request.query_params.get("q", "").strip()[:100]
     if not q:
-        return Response({"categories": [], "dishes": []})
+        return Response({"categories": [], "dishes": [], "to_eat": []})
     categories = Category.objects.filter(owner=request.user, name__icontains=q)[:10]
     dishes = (
         Dish.objects.filter(category__owner=request.user)
         .filter(Q(restaurant__icontains=q) | Q(name__icontains=q) | Q(note__icontains=q))
         .select_related("category")[:50]
     )
+    to_eat = ToEatItem.objects.filter(owner=request.user).filter(
+        Q(restaurant__icontains=q) | Q(name__icontains=q) | Q(note__icontains=q)
+    )[:20]
     context = {"request": request, "q": q}
     return Response({
         "categories": CategorySerializer(categories, many=True, context=context).data,
         "dishes": SearchResultSerializer(dishes, many=True, context=context).data,
+        "to_eat": ToEatSearchSerializer(to_eat, many=True, context=context).data,
     })
 
 PLACES_URL = "https://places.googleapis.com/v1/places:autocomplete"

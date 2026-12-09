@@ -44,6 +44,11 @@ class SecurityTests(TestCase):
             mine = self.a.get("/api/places/autocomplete/", {"q": SECRET})
             self.assertIn(SECRET, mine.content.decode(), "sanity check: Alice should see her own")
 
+    def test_search_finds_own_to_eat_entries(self):
+        r = self.a.get("/api/search/", {"q": "ToEat"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([x["restaurant"] for x in r.json()["to_eat"]], [f"{SECRET}ToEat"])
+
     def test_delete_summary_counts_only_own(self):
         r = self.b.get("/api/auth/delete-summary/").json()
         self.assertEqual((r["categories"], r["dishes"], r["to_eat"]), (1, 1, 0))

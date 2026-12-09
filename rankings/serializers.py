@@ -136,3 +136,12 @@ class ToEatSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError("Enter the restaurant.")
         return value
+
+class ToEatSearchSerializer(ToEatSerializer):
+    note_snippet = serializers.SerializerMethodField()
+
+    class Meta(ToEatSerializer.Meta):
+        fields = list(ToEatSerializer.Meta.fields) + ["note_snippet"]
+
+    def get_note_snippet(self, obj):
+        return make_snippet(obj.note, self.context.get("q", ""))
